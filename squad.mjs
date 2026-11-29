@@ -3,6 +3,7 @@
 //   historico.json   uma foto dos totais da temporada a cada vez que eles mudam
 //   sessoes.json     o que mudou entre duas fotos seguidas (partidas, vitórias, RP)
 //   operadores.json  operadores da temporada ranqueada mais recente de cada jogador
+//   partidas.json    RP partida a partida, quando a Arenyze traz o histórico
 // Uso: node squad.mjs
 // Jogadores: R6_SQUAD no .env, nick:plataforma separados por vírgula. O primeiro é você.
 //   R6_SQUAD=JP__PS:psn,VITOR_MN7:psn,XxChaves_Tx7:psn
@@ -70,8 +71,13 @@ mkdirSync(out, { recursive: true });
 const readJson = (f, dflt) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return dflt; } };
 const writeRows = (f, rows) => writeFileSync(f, '[\n' + rows.map((r) => JSON.stringify(r)).join(',\n') + (rows.length ? '\n' : '') + ']\n');
 
+const RANK_PT = { Copper: 'Cobre', Bronze: 'Bronze', Silver: 'Prata', Gold: 'Ouro', Platinum: 'Platina',
+  Emerald: 'Esmeralda', Diamond: 'Diamante', Champion: 'Campeão', Champions: 'Campeão', Unranked: 'Sem rank' };
+const ptRank = (r) => r.replace(/^[A-Za-z]+/, (w) => RANK_PT[w] ?? w);
+
 const rows = [];
 const failed = [];
+const matchPoints = [];
 for (const [idx, p] of squad.entries()) {
   const file = join(raw, `profile-${p.platform}-${p.name}.json`);
   const maxAge = idx === 0 ? MAIN_MAX_AGE_MS : FRIEND_MAX_AGE_MS;
@@ -118,6 +124,19 @@ for (const [idx, p] of squad.entries()) {
       winrate: played ? Math.round((v('matchesWon') / played) * 1000) / 10 : null,
       fetched_at: fetchedAt,
     });
+  }
+
+  // Histórico de RP partida a partida (nem sempre vem preenchido pela Arenyze)
+  const player = data.player?.nameOnPlatform ?? p.name;
+  const hist = (data?.history?.data?.history?.data ?? [])
+    .map(([at, v]) => ({ at: new Date(at).toISOString(), rp: v?.value, rank: v?.metadata?.rank ?? '' }))
+    .filter((h) => Number.isFinite(h.rp) && !Number.isNaN(Date.parse(h.at)));
+  for (const h of hist) matchPoints.push({ player, ...h });
+  // Corrige o rank da temporada atual com o nome oficial, quando o RP bate
+  if (hist.length) {
+    const newest = hist.reduce((a, b) => (b.at > a.at ? b : a));
+    const cur = rows.filter((r) => r.player === player).reduce((a, b) => (b.season_num > a.season_num ? b : a));
+    if (cur.rp === newest.rp && newest.rank) cur.rank = ptRank(newest.rank);
   }
 }
 
@@ -190,17 +209,46 @@ for (const h of hist) {
 }
 sessions.sort((a, b) => (a.at < b.at ? 1 : -1));
 
-const before = ['temporadas.json', 'sessoes.json', 'operadores.json'].map((f) => readJson(join(out, f), null));
+// Partidas: junta o histórico novo com o já salvo (a API só devolve as mais recentes)
+// e calcula o RP ganho ou perdido em cada uma, comparando com a anterior do mesmo jogador
+const partFile = join(out, 'partidas.json');
+const pointsByKey = new Map();
+for (const r of readJson(partFile, [])) pointsByKey.set(`${r.player}@${r.at}`, { player: r.player, at: r.at, rp: r.rp, rank: r.rank_en ?? '' });
+for (const m of matchPoints) pointsByKey.set(`${m.player}@${m.at}`, m);
+const matches = [];
+const byP = new Map();
+for (const m of pointsByKey.values()) { if (!byP.has(m.player)) byP.set(m.player, []); byP.get(m.player).push(m); }
+for (const [player, list] of byP) {
+  list.sort((a, b) => (a.at < b.at ? -1 : 1));
+  list.forEach((m, i) => {
+    const prev = list[i - 1];
+    const delta = prev ? m.rp - prev.rp : null;
+    // Uma diferença grande demais indica troca de temporada ou reset, não uma partida
+    const valid = delta != null && Math.abs(delta) <= 100;
+    matches.push({
+      id: `${player}@${m.at}`, at: m.at, player, rp: m.rp,
+      rp_delta: valid ? delta : null,
+      result: !valid ? '' : delta > 0 ? 'Vitória' : delta < 0 ? 'Derrota' : 'Empate',
+      rank: m.rank ? ptRank(m.rank) : rankName(m.rp), rank_en: m.rank,
+    });
+  });
+}
+matches.sort((a, b) => (a.at < b.at ? 1 : -1));
+const partidas = matches.slice(0, 300);
+
+const before = ['temporadas.json', 'sessoes.json', 'operadores.json', 'partidas.json'].map((f) => readJson(join(out, f), null));
 const strip = (rs) => JSON.stringify((rs || []).map(({ fetched_at, ...r }) => r));
 opRows.sort((a, b) => a.player.localeCompare(b.player) || b.rounds - a.rounds);
 writeRows(join(out, 'temporadas.json'), rows);
 writeRows(histFile, hist);
 writeRows(join(out, 'sessoes.json'), sessions.slice(0, 60));
 writeRows(join(out, 'operadores.json'), opRows);
+writeRows(partFile, partidas);
 
-console.log(`\n${rows.length} temporadas, ${hist.length} fotos, ${sessions.length} sessões, ${opRows.length} operadores`);
+console.log(`\n${rows.length} temporadas, ${hist.length} fotos, ${sessions.length} sessões, ${opRows.length} operadores, ${partidas.length} partidas`);
 if (failed.length) console.log(`Sem resposta nova: ${failed.join(', ')}`);
 const changed = !before[0] || strip(before[0]) !== strip(rows)
   || JSON.stringify(before[1]) !== JSON.stringify(sessions.slice(0, 60))
-  || JSON.stringify(before[2]) !== JSON.stringify(opRows);
+  || JSON.stringify(before[2]) !== JSON.stringify(opRows)
+  || JSON.stringify(before[3]) !== JSON.stringify(partidas);
 console.log(changed ? 'MUDOU' : 'SEM MUDANÇAS');

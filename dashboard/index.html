@@ -82,7 +82,7 @@
       <span>Dados da Arenyze de <b data-draw="updated" data-source="atualizado">—</b>. Atualiza sozinho a cada 30 minutos, das 22h às 2h30, com o app do Claude aberto.</span>
       <button type="button" class="r6-btn" id="r6-reload">Recarregar painel</button>
     </div>
-    <span class="r6-sample">Mapas ainda são exemplo: a Arenyze não tem estatísticas de mapa por jogador.</span>
+    <span class="r6-sample">Mapas ainda são exemplo: a Arenyze não tem estatísticas de mapa por jogador. O rank vem da Arenyze quando ela informa; senão, é calculado pelo RP.</span>
   </header>
 
   <section class="r6-kpis" id="resumo" aria-label="Resumo da temporada">
@@ -183,6 +183,24 @@
           <th class="num" data-field="kd">K/D</th>
         </tr></thead>
         <tbody data-draw="sessions"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="r6-section" id="partidas">
+    <h2 class="r6-h">Últimas partidas</h2>
+    <p class="r6-note">Do histórico de RP da Arenyze, partida a partida. Vitória ou derrota é deduzida pelo RP: subiu é vitória, desceu é derrota. A Arenyze nem sempre preenche esse histórico, então pode faltar alguém do squad.</p>
+    <div class="r6-tablewrap">
+      <table class="r6-table" data-source="partidas" data-row-key="id">
+        <thead><tr>
+          <th data-field="at">Quando</th>
+          <th data-field="player">Jogador</th>
+          <th data-field="result">Resultado</th>
+          <th class="num" data-field="rp_delta">RP</th>
+          <th class="num" data-field="rp">Total</th>
+          <th data-field="rank">Rank</th>
+        </tr></thead>
+        <tbody data-draw="matches"></tbody>
       </table>
     </div>
   </section>
@@ -529,6 +547,34 @@
     }));
   });
 
+  dash.draw('matches', (el) => {
+    const f = window.r6.f, me = window.r6.ME;
+    const d = dash.data('partidas');
+    const msg = (t) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'r6-msg'; td.textContent = t; tr.appendChild(td); el.replaceChildren(tr); };
+    if (d.status === 'error') return msg('Não foi possível carregar as partidas.');
+    if (d.status !== 'ok' || !d.data) return msg('—');
+    const rows = d.data.filter((r) => r.id).slice(0, 40);
+    if (!rows.length) return msg('Nenhuma partida ainda. A Arenyze só traz este histórico para alguns perfis.');
+    const when = d3.timeFormat('%d/%m %H:%M');
+    el.replaceChildren(...rows.map((r) => {
+      const tr = document.createElement('tr'); tr.setAttribute('data-key', encodeURIComponent(r.id));
+      if (r.player === me) tr.className = 'r6-me';
+      const td = (t, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; c.textContent = t; return c; };
+      const res = document.createElement('td');
+      if (r.result) {
+        const pill = document.createElement('span');
+        pill.className = 'r6-pill ' + (r.result === 'Vitória' ? 'win' : r.result === 'Derrota' ? 'loss' : '');
+        pill.textContent = r.result; res.appendChild(pill);
+      } else res.textContent = '—';
+      tr.append(
+        td(when(new Date(r.at))), td(r.player), res,
+        td(r.rp_delta == null ? '—' : f.sInt(r.rp_delta), 'num ' + (r.rp_delta == null ? '' : f.cls(r.rp_delta))),
+        td(f.int(r.rp), 'num'), td(r.rank),
+      );
+      return tr;
+    }));
+  });
+
   dash.draw('updated', (el) => {
     const d = dash.data('atualizado');
     if (d.status !== 'ok' || !d.data) { el.textContent = '—'; return; }
@@ -538,7 +584,7 @@
   document.querySelectorAll('#r6-reload').forEach((btn) => {
     btn.addEventListener('click', () => {
       btn.disabled = true;
-      ['seasons', 'sessoes', 'operadores'].forEach((id) => dash.refresh(id));
+      ['seasons', 'sessoes', 'operadores', 'partidas'].forEach((id) => dash.refresh(id));
       setTimeout(() => { btn.disabled = false; }, 3000);
     });
   });

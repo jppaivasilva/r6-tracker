@@ -18,6 +18,7 @@ Arquivos gerados em `out/`:
 - `historico.json`: uma foto dos totais da temporada a cada vez que eles mudam. É a partir dele que saem as sessões.
 - `sessoes.json`: o que mudou entre duas fotos seguidas (partidas, vitórias, RP).
 - `operadores.json`: rounds, abates, mortes e K/D por operador na temporada mais recente.
+- `partidas.json`: o RP depois de cada partida ranqueada, do histórico que a Arenyze traz no perfil. Vitória ou derrota é deduzida pelo RP. A API só devolve as partidas mais recentes, então o script junta com as já salvas. Esse histórico nem sempre vem preenchido.
 
 ## Instalar em um PC novo
 
@@ -62,4 +63,4 @@ Nos outros PCs, `git pull` traz os dados mais recentes, inclusive o histórico d
 - **Cota da API.** Cada execução gasta uma chamada por jogador, mais uma de operadores a cada 2 horas. Chamadas que falham por sobrecarga não contam.
 - **Sobrecarga.** A Arenyze às vezes responde 503 (`STATS_UPSTREAM_THROTTLED`). O script espera e tenta de novo; se não der, usa a última resposta salva.
 - **Sem mapas e armas.** A Arenyze não tem estatísticas de mapa nem de arma por jogador.
-- **Rank calculado.** O nome do rank (por exemplo, Ouro 1) é calculado pelo RP, com 500 RP por rank e 100 por divisão. A API não informa o nome.
+- **Rank.** Quando o histórico de partidas vem preenchido, o rank é o nome oficial informado pela Arenyze. Senão, é calculado pelo RP, com 500 RP por rank e 100 por divisão.
