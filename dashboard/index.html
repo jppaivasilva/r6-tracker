@@ -349,7 +349,7 @@
       const y0 = y(Math.min(k.min + 500, hi)), y1 = y(Math.max(k.min, lo));
       svg.append('rect').attr('x', m.l).attr('width', W - m.l - m.r).attr('y', y0).attr('height', y1 - y0)
         .style('fill', i % 2 ? 'var(--cds-chart-grid)' : 'transparent').style('opacity', 0.45);
-      svg.append('text').attr('x', W - m.r - 4).attr('y', y0 + 14).attr('text-anchor', 'end').style('font-weight', 600).text(k.name);
+      svg.append('text').attr('x', m.l + 6).attr('y', y0 + 14).attr('text-anchor', 'start').style('font-weight', 600).text(k.name);
     });
     const yt = d3.range(lo, hi + 1, 500);
     svg.append('g').selectAll('line').data(yt).join('line').attr('x1', m.l).attr('x2', W - m.r)
