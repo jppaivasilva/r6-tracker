@@ -62,5 +62,6 @@ Nos outros PCs, `git pull` traz os dados mais recentes, inclusive o histórico d
 - **Um PC atualizando por vez.** O `out/historico.json` é a base das sessões. Se dois PCs rodarem a tarefa agendada, cada um monta um histórico diferente e os dois brigam no git. Deixe a tarefa ativa em um PC só. Nos outros, dê `git pull` antes de rodar e `git push` depois.
 - **Cota da API.** Cada execução gasta uma chamada por jogador, mais uma de operadores a cada 2 horas. Chamadas que falham por sobrecarga não contam.
 - **Sobrecarga.** A Arenyze às vezes responde 503 (`STATS_UPSTREAM_THROTTLED`). O script espera e tenta de novo; se não der, usa a última resposta salva.
+- **Histórico de partidas parado.** Se as partidas de alguém não aparecem, o histórico dele na Arenyze pode estar parado (marcado como desatualizado, com atualização na fila). Abrir o perfil do jogador no site r6.arenyze.com destravou a fila em 29/11/2026: uns 10 minutos depois, o histórico veio atualizado.
 - **Sem mapas e armas.** A Arenyze não tem estatísticas de mapa nem de arma por jogador.
 - **Rank.** Quando o histórico de partidas vem preenchido, o rank é o nome oficial informado pela Arenyze. Senão, é calculado pelo RP, com 500 RP por rank e 100 por divisão.
