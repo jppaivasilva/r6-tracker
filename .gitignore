@@ -1,0 +1,8 @@
+# Chave da API: nunca vai para o git
+.env
+# Arquivos temporários de editores (podem conter o .env)
+*.swp
+*.swo
+*~
+# Respostas brutas da API
+raw/
