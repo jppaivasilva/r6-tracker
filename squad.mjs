@@ -31,6 +31,7 @@ const FRIEND_MAX_AGE_MS = (Number(env.R6_FRIENDS_EVERY_H) || 6) * 60 * 60 * 1000
 const BASE = 'https://public-api.arenyze.com/r6/api';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_WAIT_S = 120; // se a API pedir mais que isso, desiste e usa a última resposta salva
+const DEADLINE = Date.now() + 6 * 60 * 1000; // depois de 6 min, para de tentar e grava o que tem
 
 async function get(path, params, tries = 8) {
   const url = `${BASE}${path}?${new URLSearchParams(params)}`;
@@ -41,7 +42,7 @@ async function get(path, params, tries = 8) {
     if ((res.status === 503 || res.status === 429) && i < tries) {
       let wait = 30;
       try { wait = JSON.parse(body).retryAfter || wait; } catch {}
-      if (wait > MAX_WAIT_S) {
+      if (wait > MAX_WAIT_S || Date.now() + wait * 1000 > DEADLINE) {
         throw new Error(`serviço ocupado e pediu ${wait}s de espera; pulando esta busca`);
       }
       console.log(`${params.nameOnPlatform}: serviço ocupado, tentando de novo em ${wait}s (${i}/${tries - 1})`);
