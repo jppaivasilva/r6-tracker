@@ -52,7 +52,9 @@ Arquivos gerados em `out/`:
 O dashboard não busca dados sozinho: a página não pode chamar a Arenyze. Os arquivos de `out/` precisam ser enviados para ele pelo Claude, que faz isso de duas formas:
 
 - **Na hora:** peça ao Claude para rodar `squad.mjs` e enviar os arquivos para o dashboard.
-- **Automático:** uma tarefa agendada no app do Claude ("Atualizar R6 Siege Tracker") roda a cada 30 minutos, das 22h às 2h30. Ela fica salva só no PC onde foi criada e só roda com o app aberto.
+- **Automático:** uma tarefa agendada no app do Claude ("Atualizar R6 Siege Tracker") roda a cada 30 minutos, das 22h às 2h30. Quando os dados mudam, ela envia os arquivos para o dashboard e faz commit e push da pasta `out/` neste repositório. Ela fica salva só no PC onde foi criada e só roda com o app aberto.
+
+Nos outros PCs, `git pull` traz os dados mais recentes, inclusive o histórico das sessões.
 
 ## Cuidados
 
