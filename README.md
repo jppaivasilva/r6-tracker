@@ -10,7 +10,8 @@ Scripts que buscam as estatísticas ranqueadas do squad no Rainbow Six Siege, pe
 | `fetch.mjs` | Busca um jogador e salva as respostas brutas em `raw/`. Útil para ver o que a API devolve. |
 | `.env.example` | Modelo da configuração. Copie para `.env`. |
 | `out/` | Arquivos que vão para o dashboard (veja abaixo). |
-| `dashboard/index.html` | Cópia da página do dashboard, para ter o histórico de versões. |
+| `dashboard/index.html` | A página do dashboard no claude.ai. |
+| `build-site.mjs`, `index.html` | O gerador e a versão do painel para o GitHub Pages. |
 
 Arquivos gerados em `out/`:
 
@@ -19,6 +20,15 @@ Arquivos gerados em `out/`:
 - `sessoes.json`: o que mudou entre duas fotos seguidas (partidas, vitórias, RP).
 - `operadores.json`: rounds, abates, mortes e K/D por operador na temporada mais recente.
 - `partidas.json`: o RP depois de cada partida ranqueada, do histórico que a Arenyze traz no perfil. Vitória ou derrota é deduzida pelo RP. A API só devolve as partidas mais recentes, então o script junta com as já salvas. Esse histórico nem sempre vem preenchido.
+
+## Site
+
+O painel também está publicado no GitHub Pages: **https://jppaivasilva.github.io/r6-tracker/**
+
+- `index.html` é gerado por `build-site.mjs` a partir de `dashboard/index.html`. Ele lê os arquivos de `out/` direto do repositório, então cada push da tarefa agendada atualiza o site sozinho (o GitHub leva um ou dois minutos para publicar).
+- Mudou a página em `dashboard/index.html`? Rode `node build-site.mjs` e faça commit do `index.html` junto.
+- A seção Mapas fica fora do site, porque só tem dados de exemplo.
+- O repositório é público: qualquer pessoa vê o código e as estatísticas do squad. A chave da API fica no `.env`, que nunca vai para o git.
 
 ## Instalar em um PC novo
 
