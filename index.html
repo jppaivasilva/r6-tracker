@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>R6 Siege Tracker</title>
+<meta name="description" content="Estatísticas ranqueadas do squad no Rainbow Six Siege.">
+<style>
+  /* Tokens que o runtime do claude.ai fornece, definidos aqui para o site */
+  :root {
+    --color-bg: #f6f7f9; --color-panel: #ffffff; --color-fg: #16181d; --color-fg-muted: #5d6470;
+    --color-border-line: #dde1e7; --color-ok: #1d8a4e; --color-warn: #b7791f; --color-bad: #c4382f;
+    --font-anthropic-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --cds-font-size-caption: 12px; --cds-font-size-body: 15px; --cds-font-size-heading: 18px; --cds-font-size-title: 24px;
+    --cds-font-weight-medium: 600;
+    --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 12px; --cds-gap-lg: 20px; --cds-gap-xl: 32px;
+    --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 16px; --cds-pad-xl: 24px;
+    --cds-radius: 8px;
+    --cds-chart-muted: #b7bec9; --cds-chart-grid: #e6e9ee; --cds-chart-axis: #c7cdd6; --cds-chart-reference: #9aa3b0;
+    --cds-text-secondary: #5d6470; --cds-surface-popover: #ffffff; --cds-border: #dde1e7;
+    --cds-shadow-popover: 0 6px 24px rgba(15, 20, 30, .14);
+    --s1: #3b6fd8; --s2: #d8792b; --s3: #2a9d8f; --s4: #9b5de5;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-bg: #0f1115; --color-panel: #171a20; --color-fg: #e8eaee; --color-fg-muted: #9aa2ae;
+      --color-border-line: #2a2f38; --color-ok: #5cc98a; --color-warn: #e0b354; --color-bad: #ef7a70;
+      --cds-chart-muted: #4a515d; --cds-chart-grid: #232831; --cds-chart-axis: #3a404b; --cds-chart-reference: #6b7380;
+      --cds-text-secondary: #9aa2ae; --cds-surface-popover: #1d2128; --cds-border: #2f3540;
+      --cds-shadow-popover: 0 6px 24px rgba(0, 0, 0, .5);
+      --s1: #7aa2f7; --s2: #f0a35e; --s3: #5cc8b8; --s4: #c39bf0;
+      color-scheme: dark;
+    }
+  }
+  html, body { margin: 0; background: var(--color-bg); color: var(--color-fg); }
+  body { font: var(--cds-font-size-body)/1.5 var(--font-anthropic-sans); }
+  #dash-root { max-width: 1200px; margin: 0 auto;
+    padding-block: 28px 48px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .dash-select { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg);
+    background-color: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius);
+    padding: 5px 28px 5px 10px; appearance: none; cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--color-fg-muted) 50%), linear-gradient(135deg, var(--color-fg-muted) 50%, transparent 50%);
+    background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  .dash-select:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+  .dash-skeleton { position: relative; color: transparent !important; }
+  .dash-skeleton::after { content: ""; position: absolute; inset: 0; border-radius: var(--cds-radius);
+    background: var(--color-border-line); opacity: .6; }
+  .dash-skeleton:empty { display: block; min-height: 1.6em; min-width: 4em; }
+  .site-foot { margin-top: 40px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .site-foot a { color: inherit; }
+</style>
+<style>
+  /* Tactical brief: header + takeaway, KPI strip, RP ladder, then maps | operators, then match log */
+  .r6 { --r6-display: var(--font-anthropic-sans); display: flex; flex-direction: column; gap: var(--cds-gap-xl); color: var(--color-fg); }
+  .r6-eyebrow { font-family: var(--r6-display); font-weight: 700; font-size: var(--cds-font-size-caption); letter-spacing: .14em; text-transform: uppercase; color: var(--color-fg-muted); margin: 0; }
+  .r6-title { font-family: var(--r6-display); font-weight: 700; font-size: 2.4rem; line-height: 1; letter-spacing: .02em; text-transform: uppercase; margin: 4px 0 var(--cds-gap-sm); text-wrap: balance; }
+  .r6-lede { margin: 0; max-width: 65ch; font-size: var(--cds-font-size-body); line-height: 1.55; }
+  .r6-lede b { font-weight: var(--cds-font-weight-medium); }
+  .r6-sample { display: inline-block; margin-top: var(--cds-gap-sm); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); border: 1px dashed var(--color-border-line); border-radius: var(--cds-radius); padding: 2px 8px; }
+
+  .r6-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--cds-gap-md); }
+  .r6-kpi { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .r6-kpi-label { font-family: var(--r6-display); font-weight: 700; font-size: var(--cds-font-size-caption); letter-spacing: .12em; text-transform: uppercase; color: var(--color-fg-muted); }
+  .r6-kpi-value { font-family: var(--r6-display); font-weight: 700; font-size: 2.1rem; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .r6-kpi-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+  .r6-good { color: var(--color-ok); font-weight: var(--cds-font-weight-medium); }
+  .r6-bad { color: var(--color-bad); font-weight: var(--cds-font-weight-medium); }
+  .r6-flat { color: var(--color-fg-muted); }
+
+  .r6-section { display: flex; flex-direction: column; gap: var(--cds-gap-sm); min-width: 0; }
+  .r6-h { font-family: var(--r6-display); font-weight: 700; font-size: 1.3rem; letter-spacing: .04em; text-transform: uppercase; margin: 0; }
+  .r6-note { margin: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .r6-chart { position: relative; min-height: 260px; }
+  .r6-chart svg { display: block; width: 100%; overflow: visible; }
+  .r6-chart text { font-size: 11px; fill: var(--cds-text-secondary); font-family: var(--font-anthropic-sans); }
+  .r6-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 10px; font-size: var(--cds-font-size-caption); white-space: nowrap; z-index: 2; }
+  .r6-tip strong { display: block; font-weight: var(--cds-font-weight-medium); }
+  .r6-msg { padding: var(--cds-pad-lg) 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+
+  .r6-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-xl); }
+
+  .r6-legend { display: flex; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .r6-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .r6-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .r6-maps { display: flex; flex-direction: column; gap: 10px; min-height: 200px; }
+  .r6-maprow { display: grid; grid-template-columns: minmax(90px, 128px) 1fr 52px; align-items: center; gap: var(--cds-gap-sm); font-size: var(--cds-font-size-caption); }
+  .r6-mapname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r6-mapname small { display: block; color: var(--color-fg-muted); }
+  .r6-track { position: relative; height: 18px; }
+  .r6-track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--cds-chart-grid); }
+  .r6-mid { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--cds-chart-reference); }
+  .r6-bar { position: absolute; top: 50%; height: 3px; transform: translateY(-50%); background: var(--cds-chart-muted); border-radius: 2px; }
+  .r6-pt { position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%; transform: translate(-50%, -50%); }
+  .r6-mapwr { text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--cds-font-weight-medium); }
+  .r6-axis { display: grid; grid-template-columns: minmax(90px, 128px) 1fr 52px; gap: var(--cds-gap-sm); font-size: 11px; color: var(--cds-text-secondary); }
+  .r6-axis div { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+
+  .r6-seg { display: inline-flex; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); overflow: hidden; align-self: flex-start; }
+  .r6-seg button { font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 12px; border: 0; background: transparent; color: var(--color-fg-muted); cursor: pointer; }
+  .r6-seg button[aria-pressed="true"] { background: var(--color-panel); color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+  .r6-seg button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: -2px; }
+
+  .r6-tablewrap { overflow-x: auto; }
+  .r6-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .r6-table th { text-align: left; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .r6-table td { padding: 7px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .r6-table .num { text-align: right; }
+  .r6-side { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .r6-wrbar { display: inline-block; height: 6px; border-radius: 3px; vertical-align: middle; margin-left: 6px; background: var(--cds-chart-muted); }
+  .r6-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-weight: var(--cds-font-weight-medium); border: 1px solid currentColor; }
+  .r6-pill.win { color: var(--color-ok); }
+  .r6-pill.loss { color: var(--color-bad); }
+  .r6-tag { font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); letter-spacing: 0; text-transform: none; color: var(--color-fg-muted); border: 1px dashed var(--color-border-line); border-radius: var(--cds-radius); padding: 1px 6px; margin-left: 8px; vertical-align: middle; }
+  .r6-tag:empty { display: none; }
+  .r6-off { display: none !important; }
+  .r6-more { align-self: flex-start; }
+  .r6-legend-lines { flex-wrap: wrap; }
+  .r6-swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .r6-bar-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); margin-top: var(--cds-gap-sm); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .r6-btn { font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); cursor: pointer; }
+  .r6-btn:hover { border-color: var(--color-fg-muted); }
+  .r6-btn:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+  .r6-btn:disabled { opacity: .6; cursor: default; }
+  .r6-me td:first-child { font-weight: var(--cds-font-weight-medium); }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+</head>
+<body>
+<div id="dash-root">
+<div class="r6">
+  <header id="topo">
+    <p class="r6-eyebrow">Rainbow Six Siege · Ranqueada</p>
+    <h1 class="r6-title">R6 Siege Tracker</h1>
+    <p class="r6-lede" data-read lang="pt-BR">Na <b data-draw="season" data-source="atual" data-field="season" data-row="0">—</b> (<span data-draw="sname" data-source="atual" data-field="season_name" data-row="0">—</span>), <b data-draw="me" data-source="atual" data-field="player" data-row="0">—</b> está em <b data-draw="rank" data-source="atual" data-field="rank" data-row="0">—</b> com <b data-draw="rp" data-source="atual" data-field="rp" data-row="0">—</b> RP, <b data-draw="rpdelta" data-source="atual" data-field="rp_delta" data-row="0">—</b> em relação à <span data-draw="prev" data-source="atual" data-field="prev_season" data-row="0">—</span>. Seu K/D <span data-draw="kdword">—</span> para <b data-draw="kd" data-source="atual" data-field="kd" data-row="0">—</b>.</p>
+    <div class="r6-bar-top">
+      <span>Dados da Arenyze de <b data-draw="updated" data-source="atualizado">—</b>. Atualiza sozinho a cada 30 minutos, das 22h às 2h30, enquanto o PC que roda a atualização estiver ligado.</span>
+      <button type="button" class="r6-btn" id="r6-reload">Recarregar painel</button>
+    </div>
+    <span class="r6-sample">O rank vem da Arenyze quando ela informa; senão, é calculado pelo RP.</span>
+  </header>
+
+  <section class="r6-kpis" id="resumo" aria-label="Resumo da temporada">
+    <div class="r6-kpi" id="kpi-rank">
+      <span class="r6-kpi-label">Rank atual</span>
+      <span class="r6-kpi-value dash-skeleton" data-draw="k-rank" data-source="atual" data-field="rank" data-row="0"></span>
+      <span class="r6-kpi-sub"><span data-draw="k-rp" data-source="atual" data-field="rp" data-row="0">—</span> RP · <span data-draw="k-rpd" data-source="atual" data-field="rp_delta" data-row="0">—</span> vs temporada anterior</span>
+    </div>
+    <div class="r6-kpi" id="kpi-kd">
+      <span class="r6-kpi-label">K/D</span>
+      <span class="r6-kpi-value dash-skeleton" data-draw="k-kd" data-source="atual" data-field="kd" data-row="0"></span>
+      <span class="r6-kpi-sub"><span data-draw="k-kdd" data-source="atual" data-field="kd_delta" data-row="0">—</span> vs temporada anterior</span>
+    </div>
+    <div class="r6-kpi" id="kpi-wr">
+      <span class="r6-kpi-label">Taxa de vitória</span>
+      <span class="r6-kpi-value dash-skeleton" data-draw="k-wr" data-source="atual" data-field="winrate" data-row="0"></span>
+      <span class="r6-kpi-sub"><span data-draw="k-wrd" data-source="atual" data-field="wr_delta" data-row="0">—</span> p.p. vs temporada anterior</span>
+    </div>
+    <div class="r6-kpi" id="kpi-partidas">
+      <span class="r6-kpi-label">Partidas ranqueadas</span>
+      <span class="r6-kpi-value dash-skeleton" data-draw="k-mt" data-source="atual" data-field="matches" data-row="0"></span>
+      <span class="r6-kpi-sub">Nesta temporada</span>
+    </div>
+  </section>
+
+  <section class="r6-section" id="squad">
+    <h2 class="r6-h">Squad</h2>
+    <p class="r6-note">Temporada mais recente de cada jogador, do maior para o menor RP.</p>
+    <div class="r6-tablewrap">
+      <table class="r6-table" data-source="squad" data-row-key="player">
+        <thead><tr>
+          <th data-field="player">Jogador</th>
+          <th data-field="rank">Rank</th>
+          <th class="num" data-field="rp">RP</th>
+          <th class="num" data-field="max_rp">Pico</th>
+          <th class="num" data-field="kd">K/D</th>
+          <th class="num" data-field="winrate">Vitórias</th>
+          <th class="num" data-field="matches">Partidas</th>
+        </tr></thead>
+        <tbody data-draw="squad"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="r6-section" id="rp-temporadas">
+    <h2 class="r6-h">RP por temporada</h2>
+    <p class="r6-note">RP no fim de cada temporada ranqueada. As faixas mostram os ranks: cada um vai de 500 RP, em 5 divisões de 100.</p>
+    <div class="r6-legend r6-legend-lines" data-draw="rplegend" data-source="seasons"></div>
+    <div class="r6-chart dash-skeleton" data-draw="rpchart" data-source="seasons" data-fetchpriority="high"></div>
+  </section>
+
+  <div class="r6-split">
+
+    <section class="r6-section" id="operadores">
+      <h2 class="r6-h">Operadores<span class="r6-tag" data-draw="optag"></span></h2>
+      <p class="r6-note">Ranqueada da temporada mais recente. Ao ordenar por K/D, só entram operadores com pelo menos 10 rounds.</p>
+      <div class="r6-bar-top">
+        <select class="dash-select" id="r6-op-player" data-draw="opplayer" data-source="ops_calc" aria-label="Jogador"></select>
+        <select class="dash-select" id="r6-op-sort" aria-label="Ordenar operadores">
+          <option value="rounds">Mais jogados</option>
+          <option value="kd_desc">Maior K/D</option>
+          <option value="kd_asc">Menor K/D</option>
+        </select>
+      <div class="r6-seg" role="group" aria-label="Lado">
+        <button type="button" data-side="" aria-pressed="true">Todos</button>
+        <button type="button" data-side="Ataque" aria-pressed="false">Ataque</button>
+        <button type="button" data-side="Defesa" aria-pressed="false">Defesa</button>
+      </div>
+      </div>
+      <div class="r6-tablewrap">
+        <table class="r6-table" data-source="ops_calc" data-row-key="player,operator">
+          <thead><tr>
+            <th data-field="operator">Operador</th>
+            <th class="num" data-field="rounds">Rounds</th>
+            <th class="num" data-field="kills">Abates</th>
+            <th class="num" data-field="deaths">Mortes</th>
+            <th data-field="kd">K/D</th>
+          </tr></thead>
+          <tbody data-draw="ops"></tbody>
+        </table>
+      </div>
+      <button type="button" class="r6-btn r6-more" id="r6-ops-more" aria-expanded="false">Mostrar todos os operadores</button>
+    </section>
+  </div>
+
+  <section class="r6-section" id="sessoes">
+    <h2 class="r6-h">Sessões recentes</h2>
+    <p class="r6-note">O que mudou entre duas atualizações seguidas. A Arenyze não informa partida por partida, então cada linha soma as partidas jogadas nesse intervalo.</p>
+    <div class="r6-tablewrap">
+      <table class="r6-table" data-source="sessoes" data-row-key="id">
+        <thead><tr>
+          <th data-field="at">Quando</th>
+          <th data-field="player">Jogador</th>
+          <th class="num" data-field="matches">Partidas</th>
+          <th data-field="wins">V–D</th>
+          <th class="num" data-field="rp_delta">RP</th>
+          <th class="num" data-field="kd">K/D</th>
+        </tr></thead>
+        <tbody data-draw="sessions"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="r6-section" id="partidas">
+    <h2 class="r6-h">Últimas partidas</h2>
+    <div class="r6-bar-top">
+      <select class="dash-select" id="r6-match-player" data-draw="matchplayer" data-source="partidas" aria-label="Jogador"></select>
+    </div>
+    <p class="r6-note">Do histórico de RP da Arenyze, partida a partida. Vitória ou derrota é deduzida pelo RP: subiu é vitória, desceu é derrota. A Arenyze nem sempre preenche esse histórico, então pode faltar alguém do squad.</p>
+    <div class="r6-tablewrap">
+      <table class="r6-table" data-source="partidas" data-row-key="id">
+        <thead><tr>
+          <th data-field="at">Quando</th>
+          <th data-field="player">Jogador</th>
+          <th data-field="result">Resultado</th>
+          <th class="num" data-field="rp_delta">RP</th>
+          <th class="num" data-field="rp">Total</th>
+          <th data-field="rank">Rank</th>
+        </tr></thead>
+        <tbody data-draw="matches"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<p class="site-foot">Dados da API da <a href="https://docs.arenyze.com/r6" rel="noopener">Arenyze</a>, gerados pelo <a href="https://github.com/jppaivasilva/r6-tracker" rel="noopener">r6-tracker</a>.</p>
+</div>
+<script>
+  // Camada mínima no lugar do runtime do claude.ai: lê out/*.json e redesenha
+  window.dash = (() => {
+    const SRC = {"seasons":"out/temporadas.json","sessoes":"out/sessoes.json","operadores":"out/operadores.json","partidas":"out/partidas.json"};
+    const store = {}, calcs = {}, draws = {};
+    let queued = false;
+    const redraw = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; runDraws(); });
+    };
+    function load(id) {
+      if (!SRC[id]) return;
+      const prev = store[id];
+      store[id] = prev && prev.status === 'ok' ? { ...prev, refreshing: true } : { status: 'loading', data: [] };
+      fetch(SRC[id] + '?t=' + Date.now(), { cache: 'no-store' })
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then((d) => { store[id] = { status: 'ok', data: d }; redraw(); })
+        .catch(() => { store[id] = { status: 'error', data: [] }; redraw(); });
+    }
+    function data(id) {
+      const c = calcs[id];
+      if (c) {
+        const ins = c.inputs.map(data);
+        if (ins.some((i) => i.status === 'error')) return { status: 'error', data: null };
+        if (ins.some((i) => i.status !== 'ok')) return { status: 'loading', data: null };
+        try { return { status: 'ok', data: c.fn(...ins.map((i) => i.data)) }; }
+        catch (e) { console.error(id, e); return { status: 'error', data: null }; }
+      }
+      if (!store[id]) load(id);
+      return store[id] || { status: 'missing', data: [] };
+    }
+    function runOne(name) {
+      document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => {
+        try { draws[name](el); } catch (e) { console.error(name, e); }
+      });
+    }
+    function runDraws() { Object.keys(draws).forEach(runOne); }
+    return {
+      data,
+      calc: (id, o) => { calcs[id] = o; },
+      draw: (name, fn) => { if (fn) draws[name] = fn; else if (draws[name]) runOne(name); },
+      colors: ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'],
+      refresh: (id) => load(id),
+      onData: () => {},
+      params: () => ({}), setParams: () => {}, setLink: () => {},
+      start: () => { Object.keys(SRC).forEach(load); runDraws(); addEventListener('resize', redraw); },
+    };
+  })();
+</script>
+<script>
+  window.r6 = window.r6 || {};
+  const loc = d3.formatLocale({ decimal: ',', thousands: '.', grouping: [3], currency: ['R$', ''] });
+  window.r6.f = {
+    int: loc.format(',d'),
+    kd: loc.format('.2f'),
+    pct: loc.format('.1f'),
+    sInt: (v) => (v > 0 ? '+' : '') + loc.format(',d')(v),
+    sKd: (v) => (v > 0 ? '+' : '') + loc.format('.2f')(v),
+    sPct: (v) => (v > 0 ? '+' : '') + loc.format('.1f')(v),
+    cls: (v) => (v > 0 ? 'r6-good' : v < 0 ? 'r6-bad' : 'r6-flat'),
+  };
+  window.r6.side = '';
+  // Jogador principal do dashboard (escolhido pelo dono)
+  window.r6.ME = 'JP__PS';
+  // Rank thresholds (fixed reference)
+  window.r6.RANKS = [
+    { name: 'Cobre', min: 1000 }, { name: 'Bronze', min: 1500 }, { name: 'Prata', min: 2000 },
+    { name: 'Ouro', min: 2500 }, { name: 'Platina', min: 3000 }, { name: 'Esmeralda', min: 3500 },
+    { name: 'Diamante', min: 4000 }, { name: 'Campeão', min: 4500 },
+  ];
+
+  dash.calc('atual', {
+    inputs: ['seasons'],
+    title: 'Temporada atual',
+    description: 'A temporada mais recente de JP__PS comparada com a anterior.',
+    fn: (seasons) => {
+      const mine = seasons.filter((s) => s.player === 'JP__PS').sort((a, b) => a.season_num - b.season_num);
+      if (!mine.length) return [];
+      const a = mine[mine.length - 1], p = mine[mine.length - 2] || a;
+      return [{
+        player: a.player, season: a.season, season_name: a.season_name, prev_season: p.season, rank: a.rank,
+        rp: +a.rp, kd: +a.kd, winrate: +a.winrate, matches: +a.matches,
+        rp_delta: a.rp - p.rp,
+        kd_delta: Math.round((a.kd - p.kd) * 100) / 100,
+        wr_delta: Math.round((a.winrate - p.winrate) * 10) / 10,
+      }];
+    },
+  });
+
+  dash.calc('atualizado', {
+    inputs: ['seasons'],
+    title: 'Hora dos dados',
+    description: 'A busca mais recente na Arenyze entre todos os jogadores.',
+    fn: (seasons) => seasons.reduce((m, s) => (s.fetched_at && (!m || s.fetched_at > m) ? s.fetched_at : m), null),
+  });
+
+  dash.calc('squad', {
+    inputs: ['seasons'],
+    title: 'Squad na temporada mais recente',
+    description: 'Para cada jogador, a temporada ranqueada mais recente, ordenada por RP.',
+    fn: (seasons) => {
+      const last = new Map();
+      for (const s of seasons) {
+        const cur = last.get(s.player);
+        if (!cur || s.season_num > cur.season_num) last.set(s.player, s);
+      }
+      return [...last.values()].map((s) => ({
+        player: s.player, season: s.season, rank: s.rank, rp: +s.rp, max_rp: +s.max_rp,
+        kd: +s.kd, winrate: +s.winrate, matches: +s.matches,
+      })).sort((a, b) => b.rp - a.rp);
+    },
+  });
+
+  dash.calc('ops_calc', {
+    inputs: ['operadores'],
+    title: 'Operadores por jogador',
+    description: 'Operadores da temporada ranqueada mais recente de cada jogador, com K/D = abates ÷ mortes, do mais jogado para o menos jogado.',
+    fn: (operadores) => operadores.map((o) => ({
+      player: o.player || 'JP__PS', operator: o.operator, side: o.side, rounds: +o.rounds,
+      kills: +o.kills, deaths: +o.deaths,
+      kd: +o.deaths ? Math.round((o.kills / o.deaths) * 100) / 100 : null,
+    })).sort((a, b) => b.rounds - a.rounds),
+  });
+
+  dash.calc('mapas_calc', {
+    inputs: ['mapas'],
+    title: 'Mapas com taxa de vitória',
+    description: 'Taxa de vitória = partidas vencidas ÷ partidas jogadas, do maior para o menor.',
+    fn: (mapas) => mapas.map((m) => ({
+      map: m.map, matches: +m.matches, atk_wr: +m.atk_wr, def_wr: +m.def_wr,
+      winrate: Math.round((m.wins / m.matches) * 1000) / 10,
+    })).sort((a, b) => b.winrate - a.winrate),
+  });
+</script>
+
+<script>
+  (function () {
+    const f = window.r6.f;
+    const one = (el, pick, cls) => {
+      const d = dash.data('atual');
+      if (d.status !== 'ok' || !d.data || !d.data.length) { el.textContent = '—'; return; }
+      el.classList.remove('dash-skeleton');
+      const r = d.data[0];
+      el.textContent = pick(r);
+      if (cls) { el.classList.remove('r6-good', 'r6-bad', 'r6-flat'); el.classList.add(cls(r)); }
+    };
+    dash.draw('season', (el) => one(el, (r) => r.season));
+    dash.draw('sname', (el) => one(el, (r) => r.season_name));
+    dash.draw('me', (el) => one(el, (r) => r.player));
+    dash.draw('prev', (el) => one(el, (r) => r.prev_season));
+    dash.draw('rank', (el) => one(el, (r) => r.rank));
+    dash.draw('rp', (el) => one(el, (r) => f.int(r.rp)));
+    dash.draw('rpdelta', (el) => one(el, (r) => f.sInt(r.rp_delta), (r) => f.cls(r.rp_delta)));
+    dash.draw('kd', (el) => one(el, (r) => f.kd(r.kd)));
+    dash.draw('kdword', (el) => one(el, (r) => (r.kd_delta > 0 ? 'subiu' : r.kd_delta < 0 ? 'caiu' : 'ficou estável')));
+    dash.draw('k-rank', (el) => one(el, (r) => r.rank));
+    dash.draw('k-rp', (el) => one(el, (r) => f.int(r.rp)));
+    dash.draw('k-rpd', (el) => one(el, (r) => f.sInt(r.rp_delta), (r) => f.cls(r.rp_delta)));
+    dash.draw('k-kd', (el) => one(el, (r) => f.kd(r.kd)));
+    dash.draw('k-kdd', (el) => one(el, (r) => f.sKd(r.kd_delta), (r) => f.cls(r.kd_delta)));
+    dash.draw('k-wr', (el) => one(el, (r) => f.pct(r.winrate) + '%'));
+    dash.draw('k-wrd', (el) => one(el, (r) => f.sPct(r.wr_delta), (r) => f.cls(r.wr_delta)));
+    dash.draw('k-mt', (el) => one(el, (r) => f.int(r.matches)));
+    dash.draw('leg-atk', (el) => { el.style.background = dash.colors[0]; });
+    dash.draw('leg-def', (el) => { el.style.background = dash.colors[1]; });
+  })();
+</script>
+
+<script>
+  window.r6.players = (rows) => {
+    const names = [...new Set(rows.map((r) => r.player))];
+    const me = window.r6.ME;
+    return names.sort((a, b) => (a === me ? -1 : b === me ? 1 : a.localeCompare(b)));
+  };
+
+  dash.draw('rplegend', (el) => {
+    const d = dash.data('seasons');
+    if (d.status !== 'ok') { el.replaceChildren(); return; }
+    const names = window.r6.players(d.data);
+    el.replaceChildren(...names.map((n, i) => {
+      const s = document.createElement('span');
+      const sw = document.createElement('i'); sw.className = 'r6-swatch'; sw.style.background = dash.colors[i % dash.colors.length];
+      s.append(sw, document.createTextNode(n));
+      return s;
+    }));
+  });
+
+  dash.draw('rpchart', (el) => {
+    const f = window.r6.f, RANKS = window.r6.RANKS, me = window.r6.ME;
+    const d = dash.data('seasons');
+    if (d.status === 'error') { el.classList.remove('dash-skeleton'); const m = document.createElement('p'); m.className = 'r6-msg'; m.textContent = 'Não foi possível carregar as temporadas.'; el.replaceChildren(m); return; }
+    if (d.status !== 'ok') { el.replaceChildren(); return; }
+    el.classList.remove('dash-skeleton');
+    const rows = d.data.filter((r) => r.rp != null).map((r) => ({ player: r.player, season: r.season, num: +r.season_num, rank: r.rank, rp: +r.rp, kd: +r.kd }));
+    if (!rows.length) { const m = document.createElement('p'); m.className = 'r6-msg'; m.textContent = 'Nenhuma temporada ranqueada encontrada.'; el.replaceChildren(m); return; }
+    const names = window.r6.players(rows);
+    const seasons = [...new Map(rows.map((r) => [r.num, r.season])).entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+    const W = el.clientWidth || 600, H = 280;
+    const lo = Math.max(0, Math.floor(d3.min(rows, (r) => r.rp) / 500) * 500);
+    const hi = Math.ceil((d3.max(rows, (r) => r.rp) + 1) / 500) * 500;
+    const m = { t: 14, r: 16, b: 26, l: 44 };
+    const x = d3.scalePoint(seasons, [m.l, W - m.r]).padding(0.3);
+    const y = d3.scaleLinear([lo, hi], [H - m.b, m.t]);
+    el.replaceChildren();
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
+      .attr('role', 'img').attr('aria-label', 'RP no fim de cada temporada ranqueada de ' + names.join(', '));
+    RANKS.filter((k) => k.min < hi && k.min + 500 > lo).forEach((k, i) => {
+      const y0 = y(Math.min(k.min + 500, hi)), y1 = y(Math.max(k.min, lo));
+      svg.append('rect').attr('x', m.l).attr('width', W - m.l - m.r).attr('y', y0).attr('height', y1 - y0)
+        .style('fill', i % 2 ? 'var(--cds-chart-grid)' : 'transparent').style('opacity', 0.45);
+      svg.append('text').attr('x', m.l + 6).attr('y', y0 + 14).attr('text-anchor', 'start').style('font-weight', 600).text(k.name);
+    });
+    const yt = d3.range(lo, hi + 1, 500);
+    svg.append('g').selectAll('line').data(yt).join('line').attr('x1', m.l).attr('x2', W - m.r)
+      .attr('y1', (v) => y(v)).attr('y2', (v) => y(v)).style('stroke', 'var(--cds-chart-grid)');
+    svg.append('g').selectAll('text').data(yt).join('text').attr('x', m.l - 8).attr('y', (v) => y(v) + 4)
+      .attr('text-anchor', 'end').text((v) => f.int(v));
+    const every = Math.max(1, Math.ceil(44 / x.step()));
+    svg.append('g').selectAll('text').data(seasons.filter((s, i) => (seasons.length - 1 - i) % every === 0)).join('text')
+      .attr('x', (s) => x(s)).attr('y', H - 6).attr('text-anchor', 'middle').text((s) => s);
+    names.slice().reverse().forEach((n) => {
+      const i = names.indexOf(n), col = dash.colors[i % dash.colors.length];
+      const pts = rows.filter((r) => r.player === n).sort((a, b) => a.num - b.num);
+      svg.append('path').datum(pts).attr('d', d3.line((r) => x(r.season), (r) => y(r.rp)))
+        .style('fill', 'none').style('stroke', col).style('stroke-width', n === me ? 2.75 : 1.75)
+        .style('opacity', n === me ? 1 : 0.85);
+      svg.append('g').selectAll('circle').data(pts).join('circle')
+        .attr('cx', (r) => x(r.season)).attr('cy', (r) => y(r.rp)).attr('r', n === me ? 3.5 : 2.5)
+        .style('fill', col);
+      if (n === me && pts.length) {
+        const last = pts[pts.length - 1];
+        svg.append('circle').attr('cx', x(last.season)).attr('cy', y(last.rp)).attr('r', 6).style('fill', col);
+        svg.append('text').attr('x', x(last.season)).attr('y', y(last.rp) - 12).attr('text-anchor', 'end')
+          .style('font-weight', 700).style('fill', 'var(--color-fg)').text(f.int(last.rp));
+      }
+    });
+    const tip = document.createElement('div'); tip.className = 'r6-tip'; tip.hidden = true; el.appendChild(tip);
+    const step = x.step();
+    svg.append('g').selectAll('rect').data(seasons).join('rect')
+      .attr('x', (s) => x(s) - step / 2).attr('width', step).attr('y', m.t).attr('height', H - m.t - m.b)
+      .style('fill', 'transparent')
+      .on('pointerenter pointermove', (ev, s) => {
+        const b = document.createElement('strong'); b.textContent = s;
+        const lines = names.map((n) => rows.find((r) => r.player === n && r.season === s)).filter(Boolean).map((r) => {
+          const l = document.createElement('span'); l.style.display = 'block';
+          l.textContent = r.player + ': ' + r.rank + ' · ' + f.int(r.rp) + ' RP · K/D ' + f.kd(r.kd);
+          return l;
+        });
+        tip.replaceChildren(b, ...lines); tip.hidden = false;
+        const px = x(s) / W * el.clientWidth;
+        tip.style.left = Math.min(Math.max(px - tip.offsetWidth / 2, 0), Math.max(0, el.clientWidth - tip.offsetWidth)) + 'px';
+        tip.style.top = '0px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+  });
+
+  dash.draw('squad', (el) => {
+    const f = window.r6.f, me = window.r6.ME;
+    const d = dash.data('squad');
+    const msg = (t) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 7; td.className = 'r6-msg'; td.textContent = t; tr.appendChild(td); el.replaceChildren(tr); };
+    if (d.status === 'error') return msg('Não foi possível carregar o squad.');
+    if (d.status !== 'ok' || !d.data) return msg('—');
+    const best = (k) => d3.max(d.data, (r) => r[k]);
+    el.replaceChildren(...d.data.map((r) => {
+      const tr = document.createElement('tr'); if (r.player === me) tr.className = 'r6-me';
+      const td = (t, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; c.textContent = t; return c; };
+      const lead = (k) => (d.data.length > 1 && r[k] === best(k) ? ' r6-good' : '');
+      tr.append(
+        td(r.player), td(r.rank),
+        td(f.int(r.rp), 'num' + lead('rp')), td(f.int(r.max_rp), 'num'),
+        td(f.kd(r.kd), 'num' + lead('kd')), td(f.pct(r.winrate) + '%', 'num' + lead('winrate')),
+        td(f.int(r.matches), 'num'),
+      );
+      return tr;
+    }));
+  });
+</script>
+
+<script>
+  dash.draw('maps', (el) => {
+    const f = window.r6.f;
+    const d = dash.data('mapas_calc');
+    if (d.status === 'error') { el.classList.remove('dash-skeleton'); const m = document.createElement('p'); m.className = 'r6-msg'; m.textContent = 'Não foi possível carregar os mapas.'; el.replaceChildren(m); return; }
+    if (d.status !== 'ok' || !d.data) { el.replaceChildren(); return; }
+    el.classList.remove('dash-skeleton');
+    const pos = (v) => Math.max(0, Math.min(100, (v - 30) / 40 * 100));
+    const rows = d.data.map((r) => {
+      const row = document.createElement('div'); row.className = 'r6-maprow';
+      const name = document.createElement('div'); name.className = 'r6-mapname'; name.textContent = r.map;
+      const sm = document.createElement('small'); sm.textContent = r.matches + (r.matches === 1 ? ' partida' : ' partidas'); name.appendChild(sm);
+      const track = document.createElement('div'); track.className = 'r6-track';
+      track.setAttribute('role', 'img');
+      track.setAttribute('aria-label', r.map + ': ataque ' + f.pct(r.atk_wr) + '%, defesa ' + f.pct(r.def_wr) + '%');
+      const mid = document.createElement('i'); mid.className = 'r6-mid'; mid.style.left = pos(50) + '%';
+      const a = pos(r.atk_wr), b = pos(r.def_wr);
+      const bar = document.createElement('i'); bar.className = 'r6-bar'; bar.style.left = Math.min(a, b) + '%'; bar.style.width = Math.abs(a - b) + '%';
+      const pa = document.createElement('i'); pa.className = 'r6-pt'; pa.style.left = a + '%'; pa.style.background = dash.colors[0];
+      pa.title = 'Ataque ' + f.pct(r.atk_wr) + '%';
+      const pd = document.createElement('i'); pd.className = 'r6-pt'; pd.style.left = b + '%'; pd.style.background = dash.colors[1];
+      pd.title = 'Defesa ' + f.pct(r.def_wr) + '%';
+      track.append(mid, bar, pa, pd);
+      const wr = document.createElement('div'); wr.className = 'r6-mapwr ' + (r.winrate >= 50 ? 'r6-good' : 'r6-bad');
+      wr.textContent = f.pct(r.winrate) + '%';
+      wr.setAttribute('data-source', 'mapas_calc'); wr.setAttribute('data-field', 'winrate');
+      wr.setAttribute('data-where', 'map=' + encodeURIComponent(r.map));
+      row.append(name, track, wr);
+      return row;
+    });
+    el.replaceChildren(...rows);
+  });
+</script>
+
+<script>
+  dash.draw('optag', (el) => {
+    const d = dash.data('operadores');
+    const sample = d.status === 'ok' && d.data && d.data.length > 0 && !d.data[0].player;
+    el.textContent = sample ? 'Exemplo' : '';
+  });
+
+  window.r6.opPlayer = null;
+  dash.draw('opplayer', (sel) => {
+    const d = dash.data('ops_calc');
+    const names = d.status === 'ok' && d.data ? window.r6.players(d.data) : [];
+    if (!window.r6.opPlayer || !names.includes(window.r6.opPlayer)) window.r6.opPlayer = names[0] || null;
+    sel.replaceChildren(...names.map((n) => new Option(n, n)));
+    sel.value = window.r6.opPlayer || '';
+    sel.classList.toggle('r6-off', names.length < 2);
+    sel.onchange = () => { window.r6.opPlayer = sel.value; dash.draw('ops'); };
+  });
+
+  dash.draw('ops', (el) => {
+    const f = window.r6.f;
+    const d = dash.data('ops_calc');
+    const msg = (t) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 5; td.className = 'r6-msg'; td.textContent = t; tr.appendChild(td); el.replaceChildren(tr); };
+    if (d.status === 'error') return msg('Não foi possível carregar os operadores.');
+    if (d.status !== 'ok' || !d.data) return msg('—');
+    const side = window.r6.side;
+    const who = window.r6.opPlayer || (d.data[0] && d.data[0].player);
+    const sort = window.r6.opSort || 'rounds';
+    let all = d.data.filter((r) => r.player === who && (!side || r.side === side));
+    if (sort !== 'rounds') {
+      all = all.filter((r) => r.rounds >= 10 && r.kd != null)
+        .sort((a, b) => (sort === 'kd_desc' ? b.kd - a.kd : a.kd - b.kd) || b.rounds - a.rounds);
+    }
+    const rows = window.r6.opsAll ? all : all.slice(0, 12);
+    if (!rows.length) return msg('Nenhum operador jogado nesta temporada.');
+    const maxKd = Math.max(1.5, d3.max(rows, (r) => r.kd || 0));
+    el.replaceChildren(...rows.map((r) => {
+      const tr = document.createElement('tr'); tr.setAttribute('data-key', encodeURIComponent(r.player) + ',' + encodeURIComponent(r.operator));
+      const c1 = document.createElement('td');
+      const sw = document.createElement('i'); sw.className = 'r6-side'; sw.style.background = r.side === 'Ataque' ? dash.colors[0] : dash.colors[1];
+      sw.title = r.side;
+      c1.append(sw, document.createTextNode(r.operator));
+      const num = (t) => { const c = document.createElement('td'); c.className = 'num'; c.textContent = t; return c; };
+      const c5 = document.createElement('td');
+      const v = document.createElement('span'); v.className = r.kd == null ? '' : r.kd >= 1 ? 'r6-good' : 'r6-bad';
+      v.textContent = r.kd == null ? '—' : f.kd(r.kd);
+      const bar = document.createElement('i'); bar.className = 'r6-wrbar';
+      bar.style.width = Math.round(((r.kd || 0) / maxKd) * 60) + 'px';
+      bar.style.background = (r.kd || 0) >= 1 ? 'var(--color-ok)' : 'var(--cds-chart-muted)';
+      c5.append(v, bar);
+      tr.append(c1, num(f.int(r.rounds)), num(f.int(r.kills)), num(f.int(r.deaths)), c5);
+      return tr;
+    }));
+  });
+
+  document.querySelectorAll('#r6-op-sort').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      window.r6.opSort = sel.value;
+      dash.draw('ops');
+    });
+  });
+
+  document.querySelectorAll('#r6-ops-more').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      window.r6.opsAll = !window.r6.opsAll;
+      btn.setAttribute('aria-expanded', String(window.r6.opsAll));
+      btn.textContent = window.r6.opsAll ? 'Mostrar só os 12 mais jogados' : 'Mostrar todos os operadores';
+      dash.draw('ops');
+    });
+  });
+
+  document.querySelectorAll('.r6-seg button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      window.r6.side = btn.getAttribute('data-side') || '';
+      document.querySelectorAll('.r6-seg button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      dash.draw('ops');
+    });
+  });
+
+  dash.draw('sessions', (el) => {
+    const f = window.r6.f, me = window.r6.ME;
+    const d = dash.data('sessoes');
+    const msg = (t) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'r6-msg'; td.textContent = t; tr.appendChild(td); el.replaceChildren(tr); };
+    if (d.status === 'error') return msg('Não foi possível carregar as sessões.');
+    if (d.status !== 'ok' || !d.data) return msg('—');
+    if (!d.data.length) return msg('Nenhuma sessão ainda. Depois que alguém do squad jogar ranqueada, a próxima atualização mostra aqui as partidas, vitórias e o RP ganho.');
+    const when = d3.timeFormat('%d/%m %H:%M');
+    el.replaceChildren(...d.data.map((r) => {
+      const tr = document.createElement('tr'); tr.setAttribute('data-key', encodeURIComponent(r.id));
+      if (r.player === me) tr.className = 'r6-me';
+      const td = (t, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; c.textContent = t; return c; };
+      tr.append(
+        td(when(new Date(r.at))), td(r.player), td(f.int(r.matches), 'num'),
+        td(r.wins + '–' + r.losses, r.wins > r.losses ? 'r6-good' : r.wins < r.losses ? 'r6-bad' : ''),
+        td(f.sInt(r.rp_delta), 'num ' + f.cls(r.rp_delta)),
+        td(r.kd == null ? '—' : f.kd(r.kd), 'num'),
+      );
+      return tr;
+    }));
+  });
+
+  window.r6.matchPlayer = undefined;
+  dash.draw('matchplayer', (sel) => {
+    const d = dash.data('partidas');
+    const names = d.status === 'ok' && d.data ? window.r6.players(d.data.filter((r) => r.player)) : [];
+    if (window.r6.matchPlayer === undefined && names.length) window.r6.matchPlayer = names.includes(window.r6.ME) ? window.r6.ME : '';
+    sel.replaceChildren(new Option('Todos os jogadores', ''), ...names.map((n) => new Option(n, n)));
+    sel.value = window.r6.matchPlayer || '';
+    sel.classList.toggle('r6-off', names.length < 2);
+    sel.onchange = () => { window.r6.matchPlayer = sel.value; dash.draw('matches'); };
+  });
+
+  dash.draw('matches', (el) => {
+    const f = window.r6.f, me = window.r6.ME;
+    const d = dash.data('partidas');
+    const msg = (t) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'r6-msg'; td.textContent = t; tr.appendChild(td); el.replaceChildren(tr); };
+    if (d.status === 'error') return msg('Não foi possível carregar as partidas.');
+    if (d.status !== 'ok' || !d.data) return msg('—');
+    const who = window.r6.matchPlayer !== undefined ? window.r6.matchPlayer : (d.data.some((r) => r.player === me) ? me : '');
+    const rows = d.data.filter((r) => r.id && (!who || r.player === who)).slice(0, 40);
+    if (!rows.length) return msg(who ? 'Nenhuma partida de ' + who + ' ainda. Se o histórico dele estiver parado na Arenyze, abrir o perfil no site r6.arenyze.com costuma destravar.' : 'Nenhuma partida ainda. A Arenyze só traz este histórico para alguns perfis.');
+    const when = d3.timeFormat('%d/%m %H:%M');
+    el.replaceChildren(...rows.map((r) => {
+      const tr = document.createElement('tr'); tr.setAttribute('data-key', encodeURIComponent(r.id));
+      if (r.player === me) tr.className = 'r6-me';
+      const td = (t, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; c.textContent = t; return c; };
+      const res = document.createElement('td');
+      if (r.result) {
+        const pill = document.createElement('span');
+        pill.className = 'r6-pill ' + (r.result === 'Vitória' ? 'win' : r.result === 'Derrota' ? 'loss' : '');
+        pill.textContent = r.result; res.appendChild(pill);
+      } else res.textContent = '—';
+      tr.append(
+        td(when(new Date(r.at))), td(r.player), res,
+        td(r.rp_delta == null ? '—' : f.sInt(r.rp_delta), 'num ' + (r.rp_delta == null ? '' : f.cls(r.rp_delta))),
+        td(f.int(r.rp), 'num'), td(r.rank),
+      );
+      return tr;
+    }));
+  });
+
+  dash.draw('updated', (el) => {
+    const d = dash.data('atualizado');
+    if (d.status !== 'ok' || !d.data) { el.textContent = '—'; return; }
+    el.textContent = d3.timeFormat('%d/%m às %H:%M')(new Date(d.data));
+  });
+
+  document.querySelectorAll('#r6-reload').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.disabled = true;
+      ['seasons', 'sessoes', 'operadores', 'partidas'].forEach((id) => dash.refresh(id));
+      setTimeout(() => { btn.disabled = false; }, 3000);
+    });
+  });
+</script>
+<script>dash.start();</script>
+</body>
+</html>

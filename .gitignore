@@ -6,3 +6,5 @@
 *~
 # Respostas brutas da API
 raw/
+# Configuração local do Claude
+.claude/
