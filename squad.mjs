@@ -26,7 +26,10 @@ const squad = (env.R6_SQUAD || `${env.R6_NAME}:${env.R6_PLATFORM}`)
 
 // Com que frequência buscar cada um: você a cada execução (30 min), os amigos a cada 6 h.
 // Mantém o total abaixo das 2.000 chamadas por mês do plano gratuito.
-const MAIN_MAX_AGE_MS = 25 * 60 * 1000;
+// O perfil traz o histórico das temporadas e o RP partida a partida; muda pouco, então vai a cada 2 h.
+// Os totais da temporada atual vêm do fullstats a cada execução (cache de 25 min).
+const MAIN_MAX_AGE_MS = 2 * 60 * 60 * 1000 - 5 * 60 * 1000;
+const FULLSTATS_MAX_AGE_MS = 25 * 60 * 1000;
 const FRIEND_MAX_AGE_MS = (Number(env.R6_FRIENDS_EVERY_H) || 6) * 60 * 60 * 1000 - 5 * 60 * 1000;
 
 const BASE = 'https://public-api.arenyze.com/r6/api';
@@ -74,6 +77,29 @@ const writeRows = (f, rows) => writeFileSync(f, '[\n' + rows.map((r) => JSON.str
 const RANK_PT = { Copper: 'Cobre', Bronze: 'Bronze', Silver: 'Prata', Gold: 'Ouro', Platinum: 'Platina',
   Emerald: 'Esmeralda', Diamond: 'Diamante', Champion: 'Campeão', Champions: 'Campeão', Unranked: 'Sem rank' };
 const ptRank = (r) => r.replace(/^[A-Za-z]+/, (w) => RANK_PT[w] ?? w);
+
+// Temporada atual pelo /v2/fullstats, com cache próprio de 25 minutos
+async function currentSeason(p, season) {
+  if (!season) return null;
+  const file = join(raw, `fullstats-${p.platform}-${p.name}-${season}.json`);
+  let data;
+  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < FULLSTATS_MAX_AGE_MS) {
+    data = readJson(file);
+  } else {
+    try {
+      data = await get('/v2/fullstats', { nameOnPlatform: p.name, platformType: p.platform, seasonYear: season, modes: 'ranked' });
+      writeFileSync(file, JSON.stringify(data, null, 2));
+      console.log(`${p.name}: temporada atual ok`);
+    } catch (e) {
+      console.log(`${p.name}: temporada atual falhou (${e.message})`);
+      data = readJson(file);
+    }
+  }
+  const seg = (data?.fullStats?.data?.segments ?? []).find((x) => x.type === 'season'
+    && x.attributes?.gamemode === 'pvp_ranked' && x.metadata?.rankType === 'rp');
+  if (!seg) return null;
+  return { ...seg, fetchedAt: data?.fullStats?._cache?.fetchedAt ?? new Date(statSync(file).mtimeMs).toISOString() };
+}
 
 const rows = [];
 const failed = [];
@@ -126,8 +152,35 @@ for (const [idx, p] of squad.entries()) {
     });
   }
 
-  // Histórico de RP partida a partida (nem sempre vem preenchido pela Arenyze)
+  // Totais da temporada atual pelo /v2/fullstats: o /v2/profile pode ficar preso
+  // num cache antigo da Arenyze, e o fullstats vem atualizado na hora
   const player = data.player?.nameOnPlatform ?? p.name;
+  const latest = rows.filter((r) => r.player === player).reduce((a, b) => (!a || b.season_num > a.season_num ? b : a), null);
+  const fresh = await currentSeason(p, env.R6_CURRENT_SEASON || latest?.season);
+  if (fresh) {
+    const v = (k) => fresh.stats?.[k]?.value ?? null;
+    const num = fresh.attributes?.season;
+    let cur = rows.find((r) => r.player === player && r.season_num === num);
+    if (!cur) {
+      cur = { player, season: fresh.metadata?.shortName ?? '', season_name: fresh.metadata?.seasonName ?? '', season_num: num };
+      rows.push(cur);
+    }
+    const played = v('matchesPlayed') ?? 0;
+    Object.assign(cur, {
+      rp: v('rankPoints'),
+      max_rp: v('maxRankPoints'),
+      kd: v('kdRatio') == null ? null : Math.round(v('kdRatio') * 100) / 100,
+      kills: v('kills'),
+      deaths: v('deaths'),
+      matches: played,
+      wins: v('matchesWon'),
+      winrate: played ? Math.round((v('matchesWon') / played) * 1000) / 10 : null,
+      fetched_at: fresh.fetchedAt,
+    });
+    cur.rank = cur.rp == null ? '' : rankName(cur.rp);
+  }
+
+  // Histórico de RP partida a partida (nem sempre vem preenchido pela Arenyze)
   const hist = (data?.history?.data?.history?.data ?? [])
     .map(([at, v]) => ({ at: new Date(at).toISOString(), rp: v?.value, rank: v?.metadata?.rank ?? '' }))
     .filter((h) => Number.isFinite(h.rp) && !Number.isNaN(Date.parse(h.at)));
