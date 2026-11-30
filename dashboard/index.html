@@ -147,9 +147,14 @@
 
     <section class="r6-section" id="operadores">
       <h2 class="r6-h">Operadores<span class="r6-tag" data-draw="optag"></span></h2>
-      <p class="r6-note">Ranqueada da temporada mais recente, por rounds jogados.</p>
+      <p class="r6-note">Ranqueada da temporada mais recente. Ao ordenar por K/D, só entram operadores com pelo menos 10 rounds.</p>
       <div class="r6-bar-top">
         <select class="dash-select" id="r6-op-player" data-draw="opplayer" data-source="ops_calc" aria-label="Jogador"></select>
+        <select class="dash-select" id="r6-op-sort" aria-label="Ordenar operadores">
+          <option value="rounds">Mais jogados</option>
+          <option value="kd_desc">Maior K/D</option>
+          <option value="kd_asc">Menor K/D</option>
+        </select>
       <div class="r6-seg" role="group" aria-label="Lado">
         <button type="button" data-side="" aria-pressed="true">Todos</button>
         <button type="button" data-side="Ataque" aria-pressed="false">Ataque</button>
@@ -501,7 +506,12 @@
     if (d.status !== 'ok' || !d.data) return msg('—');
     const side = window.r6.side;
     const who = window.r6.opPlayer || (d.data[0] && d.data[0].player);
-    const all = d.data.filter((r) => r.player === who && (!side || r.side === side));
+    const sort = window.r6.opSort || 'rounds';
+    let all = d.data.filter((r) => r.player === who && (!side || r.side === side));
+    if (sort !== 'rounds') {
+      all = all.filter((r) => r.rounds >= 10 && r.kd != null)
+        .sort((a, b) => (sort === 'kd_desc' ? b.kd - a.kd : a.kd - b.kd) || b.rounds - a.rounds);
+    }
     const rows = window.r6.opsAll ? all : all.slice(0, 12);
     if (!rows.length) return msg('Nenhum operador jogado nesta temporada.');
     const maxKd = Math.max(1.5, d3.max(rows, (r) => r.kd || 0));
@@ -522,6 +532,13 @@
       tr.append(c1, num(f.int(r.rounds)), num(f.int(r.kills)), num(f.int(r.deaths)), c5);
       return tr;
     }));
+  });
+
+  document.querySelectorAll('#r6-op-sort').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      window.r6.opSort = sel.value;
+      dash.draw('ops');
+    });
   });
 
   document.querySelectorAll('#r6-ops-more').forEach((btn) => {
