@@ -63,6 +63,8 @@
   .r6-pill.loss { color: var(--color-bad); }
   .r6-tag { font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); letter-spacing: 0; text-transform: none; color: var(--color-fg-muted); border: 1px dashed var(--color-border-line); border-radius: var(--cds-radius); padding: 1px 6px; margin-left: 8px; vertical-align: middle; }
   .r6-tag:empty { display: none; }
+  .r6-off { display: none !important; }
+  .r6-more { align-self: flex-start; }
   .r6-legend-lines { flex-wrap: wrap; }
   .r6-swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
   .r6-bar-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-sm); margin-top: var(--cds-gap-sm); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
@@ -166,6 +168,7 @@
           <tbody data-draw="ops"></tbody>
         </table>
       </div>
+      <button type="button" class="r6-btn r6-more" id="r6-ops-more" aria-expanded="false">Mostrar todos os operadores</button>
     </section>
   </div>
 
@@ -189,6 +192,9 @@
 
   <section class="r6-section" id="partidas">
     <h2 class="r6-h">Últimas partidas</h2>
+    <div class="r6-bar-top">
+      <select class="dash-select" id="r6-match-player" data-draw="matchplayer" data-source="partidas" aria-label="Jogador"></select>
+    </div>
     <p class="r6-note">Do histórico de RP da Arenyze, partida a partida. Vitória ou derrota é deduzida pelo RP: subiu é vitória, desceu é derrota. A Arenyze nem sempre preenche esse histórico, então pode faltar alguém do squad.</p>
     <div class="r6-tablewrap">
       <table class="r6-table" data-source="partidas" data-row-key="id">
@@ -483,7 +489,7 @@
     if (!window.r6.opPlayer || !names.includes(window.r6.opPlayer)) window.r6.opPlayer = names[0] || null;
     sel.replaceChildren(...names.map((n) => new Option(n, n)));
     sel.value = window.r6.opPlayer || '';
-    sel.hidden = names.length < 2;
+    sel.classList.toggle('r6-off', names.length < 2);
     sel.onchange = () => { window.r6.opPlayer = sel.value; dash.draw('ops'); };
   });
 
@@ -495,7 +501,8 @@
     if (d.status !== 'ok' || !d.data) return msg('—');
     const side = window.r6.side;
     const who = window.r6.opPlayer || (d.data[0] && d.data[0].player);
-    const rows = d.data.filter((r) => r.player === who && (!side || r.side === side));
+    const all = d.data.filter((r) => r.player === who && (!side || r.side === side));
+    const rows = window.r6.opsAll ? all : all.slice(0, 12);
     if (!rows.length) return msg('Nenhum operador jogado nesta temporada.');
     const maxKd = Math.max(1.5, d3.max(rows, (r) => r.kd || 0));
     el.replaceChildren(...rows.map((r) => {
@@ -515,6 +522,15 @@
       tr.append(c1, num(f.int(r.rounds)), num(f.int(r.kills)), num(f.int(r.deaths)), c5);
       return tr;
     }));
+  });
+
+  document.querySelectorAll('#r6-ops-more').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      window.r6.opsAll = !window.r6.opsAll;
+      btn.setAttribute('aria-expanded', String(window.r6.opsAll));
+      btn.textContent = window.r6.opsAll ? 'Mostrar só os 12 mais jogados' : 'Mostrar todos os operadores';
+      dash.draw('ops');
+    });
   });
 
   document.querySelectorAll('.r6-seg button').forEach((btn) => {
@@ -547,14 +563,26 @@
     }));
   });
 
+  window.r6.matchPlayer = undefined;
+  dash.draw('matchplayer', (sel) => {
+    const d = dash.data('partidas');
+    const names = d.status === 'ok' && d.data ? window.r6.players(d.data.filter((r) => r.player)) : [];
+    if (window.r6.matchPlayer === undefined && names.length) window.r6.matchPlayer = names.includes(window.r6.ME) ? window.r6.ME : '';
+    sel.replaceChildren(new Option('Todos os jogadores', ''), ...names.map((n) => new Option(n, n)));
+    sel.value = window.r6.matchPlayer || '';
+    sel.classList.toggle('r6-off', names.length < 2);
+    sel.onchange = () => { window.r6.matchPlayer = sel.value; dash.draw('matches'); };
+  });
+
   dash.draw('matches', (el) => {
     const f = window.r6.f, me = window.r6.ME;
     const d = dash.data('partidas');
     const msg = (t) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'r6-msg'; td.textContent = t; tr.appendChild(td); el.replaceChildren(tr); };
     if (d.status === 'error') return msg('Não foi possível carregar as partidas.');
     if (d.status !== 'ok' || !d.data) return msg('—');
-    const rows = d.data.filter((r) => r.id).slice(0, 40);
-    if (!rows.length) return msg('Nenhuma partida ainda. A Arenyze só traz este histórico para alguns perfis.');
+    const who = window.r6.matchPlayer !== undefined ? window.r6.matchPlayer : (d.data.some((r) => r.player === me) ? me : '');
+    const rows = d.data.filter((r) => r.id && (!who || r.player === who)).slice(0, 40);
+    if (!rows.length) return msg(who ? 'Nenhuma partida de ' + who + ' ainda. Se o histórico dele estiver parado na Arenyze, abrir o perfil no site r6.arenyze.com costuma destravar.' : 'Nenhuma partida ainda. A Arenyze só traz este histórico para alguns perfis.');
     const when = d3.timeFormat('%d/%m %H:%M');
     el.replaceChildren(...rows.map((r) => {
       const tr = document.createElement('tr'); tr.setAttribute('data-key', encodeURIComponent(r.id));
